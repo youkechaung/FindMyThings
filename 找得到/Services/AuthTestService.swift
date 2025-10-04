@@ -4,7 +4,7 @@ import Foundation
 class AuthTestService {
     static let shared = AuthTestService()
     
-    private init() {}
+    public init() {}
     
     // 测试用户注册
     @MainActor

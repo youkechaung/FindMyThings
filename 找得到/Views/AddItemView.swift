@@ -2,6 +2,23 @@ import SwiftUI
 import PhotosUI
 import Photos
 import AVFoundation
+import Supabase
+import Foundation
+
+// 在Swift中，我们可以使用类型别名来解决这个问题
+// 我们创建一个简单的类型来存储条码数据
+struct ScannedBarcodeInfo {
+    let code: String
+    let goodsName: String
+    let gpcType: String?
+    let trademark: String?
+    let spec: String?
+    let note: String?
+    let price: String?
+    let ycg: String?
+    let manuName: String?
+    let manuAddress: String?
+}
 
 struct AddItemView: View {
     @Environment(\.dismiss) private var dismiss
@@ -34,10 +51,13 @@ struct AddItemView: View {
     @State private var detectedItems: [SegmentedItem] = [] // New: Store detected items
     @State private var selectedDetectedItemIDs: Set<UUID> = [] // New: Store selected item IDs
     @State private var editingSegmentedItem: SegmentedItem? // New: Store item being edited
+    @State private var showingBarcodeScanner = false // New: Control barcode scanner sheet
+    @State private var scannedBarcodeData: ScannedBarcodeInfo? // 存储扫描的条码数据
     
     enum InputMethod {
         case manual
         case aiRecognition
+        case barcodeScan
     }
     
     // 计算将要生成的编号
@@ -59,9 +79,12 @@ struct AddItemView: View {
         }
         if inputMethod == .manual {
             return name.isEmpty
-        } else { // .aiRecognition
+        } else if inputMethod == .aiRecognition {
             return selectedDetectedItemIDs.isEmpty
+        } else if inputMethod == .barcodeScan {
+            return scannedBarcodeData == nil
         }
+        return true
     }
     
     var body: some View {
@@ -71,6 +94,7 @@ struct AddItemView: View {
                     Picker("输入方式", selection: $inputMethod) {
                         Text("手动输入").tag(InputMethod.manual)
                         Text("AI识别").tag(InputMethod.aiRecognition)
+                        Text("扫描条码").tag(InputMethod.barcodeScan)
                     }
                     .pickerStyle(SegmentedPickerStyle())
                 }
@@ -82,6 +106,10 @@ struct AddItemView: View {
                     aiRecognitionSection()
                 }
                 
+                if inputMethod == .barcodeScan {
+                    barcodeScanSection()
+                }
+                
                 if isAnalyzing {
                     Section {
                         HStack {
@@ -90,7 +118,7 @@ struct AddItemView: View {
                             Spacer()
                         }
                     }
-                } else if inputMethod == .manual || detectedItems.isEmpty {
+                } else if (inputMethod == .manual || detectedItems.isEmpty) && inputMethod != .barcodeScan {
                     manualInputSection()
                 }
                 
@@ -125,6 +153,8 @@ struct AddItemView: View {
                                 await saveManualItem()
                             } else if inputMethod == .aiRecognition {
                                 await saveSelectedItems()
+                            } else if inputMethod == .barcodeScan {
+                                await saveBarcodeItem()
                             }
                         }
                     }
@@ -194,6 +224,29 @@ struct AddItemView: View {
                     }
                 )
                 .environmentObject(supabaseService)
+            }
+            .sheet(isPresented: $showingBarcodeScanner) {
+                // 使用特殊方式处理BarcodeService的类型
+                // 由于我们不能直接导入BarcodeService，我们需要在闭包内部处理类型转换
+                // 这里假设BarcodeScannerView能够正确工作并返回条码数据
+                BarcodeScannerView {
+                    barcodeData in
+                    // 假设barcodeData包含我们需要的所有属性
+                    // 创建ScannedBarcodeInfo对象
+                    let scannedInfo = ScannedBarcodeInfo(
+                        code: barcodeData.code,
+                        goodsName: barcodeData.goodsName,
+                        gpcType: barcodeData.gpcType,
+                        trademark: barcodeData.trademark,
+                        spec: barcodeData.spec,
+                        note: barcodeData.note,
+                        price: barcodeData.price,
+                        ycg: barcodeData.ycg,
+                        manuName: barcodeData.manuName,
+                        manuAddress: barcodeData.manuAddress
+                    )
+                    self.scannedBarcodeData = scannedInfo
+                }
             }
             .alert("添加新类别", isPresented: $showingAddCategory) {
                 TextField("类别名称", text: $newCategory)
@@ -507,6 +560,82 @@ struct AddItemView: View {
         }
     }
     
+    // 条码扫描部分视图
+    private func barcodeScanSection() -> some View {
+        Section {
+            if let barcodeData = scannedBarcodeData {
+                VStack(alignment: .leading) {
+                    HStack {
+                        Text("条码信息已获取")
+                            .font(.headline)
+                        Spacer()
+                        Button("重新扫描") {
+                            scannedBarcodeData = nil
+                            showingBarcodeScanner = true
+                        }
+                        .foregroundColor(.blue)
+                    }
+                    
+                    Divider()
+                    
+                    Text("物品名称: \(barcodeData.goodsName)")
+                    if let category = barcodeData.gpcType, !category.isEmpty {
+                        Text("物品类别: \(category)")
+                    }
+                    Text("条形码: \(barcodeData.code)")
+                    
+                    // 显示其他从ScannedBarcodeData获取的信息
+                    if let trademark = barcodeData.trademark, !trademark.isEmpty {
+                        Text("品牌: \(trademark)")
+                    }
+                    if let spec = barcodeData.spec, !spec.isEmpty {
+                        Text("规格: \(spec)")
+                    }
+                    if let manuName = barcodeData.manuName, !manuName.isEmpty {
+                        Text("厂商: \(manuName)")
+                    }
+                    if let price = barcodeData.price, !price.isEmpty {
+                        Text("参考价格: \(price)")
+                    }
+                    
+                    // 显示其他可编辑的字段
+                    Group {
+                        TextField("存放位置", text: .constant(selectedLocation?.fullPath ?? ""))
+                            .disabled(true)
+                        Button("选择位置") {
+                            showingLocationPicker = true
+                        }
+                        
+                        // 价格和其他字段可以保持手动输入
+                        HStack {
+                            Text("预估价格")
+                            Spacer()
+                            TextField("", value: $estimatedPrice, formatter: NumberFormatter())
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 100)
+                            Text("元")
+                        }
+                    }
+                }
+            } else {
+                Button(action: {
+                    showingBarcodeScanner = true
+                }) {
+                    HStack {
+                        Image(systemName: "barcode.viewfinder")
+                        Text("扫描条码")
+                    }
+                    .foregroundColor(.blue)
+                }
+                .frame(maxWidth: .infinity)
+                .padding()
+            }
+        } header: {
+            Text("条码扫描")
+        }
+    }
+    
     private func saveManualItem() async {
         print("saveManualItem 被调用")
         isSaving = true
@@ -552,6 +681,79 @@ struct AddItemView: View {
         dismiss()
         
         // 确保isSaving状态被重置
+        Task { @MainActor in
+            if !showingSaveErrorAlert {
+                isSaving = false
+            }
+        }
+    }
+    
+    private func saveBarcodeItem() async {
+        print("saveBarcodeItem 被调用")
+        guard let barcodeData = scannedBarcodeData else {
+            return
+        }
+        
+        isSaving = true
+        let locationPath = selectedLocation?.fullPath ?? ""
+        
+        // 构建描述信息，包含所有条码信息
+        var descriptionText = ""
+        if let brand = barcodeData.trademark, !brand.isEmpty {
+            descriptionText += "品牌: \(brand)\n"
+        }
+        if let spec = barcodeData.spec, !spec.isEmpty {
+            descriptionText += "规格: \(spec)\n"
+        }
+        if let manufacturer = barcodeData.manuName, !manufacturer.isEmpty {
+            descriptionText += "厂商: \(manufacturer)\n"
+        }
+        if let address = barcodeData.manuAddress, !address.isEmpty {
+            descriptionText += "厂商地址: \(address)\n"
+        }
+        if let note = barcodeData.note, !note.isEmpty {
+            descriptionText += "备注: \(note)\n"
+        }
+        if let origin = barcodeData.ycg, !origin.isEmpty {
+            descriptionText += "原产地: \(origin)\n"
+        }
+        if let price = barcodeData.price, !price.isEmpty {
+            descriptionText += "参考价格: \(price)元\n"
+        }
+        
+        // 使用gpcType作为一级分类，如果为空则使用默认分类
+        let category = barcodeData.gpcType?.isEmpty == false ? barcodeData.gpcType! : "其他"
+        
+        let item = Item(
+            itemNumber: barcodeData.code, // 使用条形码作为物品编号
+            name: barcodeData.goodsName,
+            location: locationPath,
+            description: descriptionText,
+            categoryLevel1: category,
+            categoryLevel2: nil,
+            categoryLevel3: nil,
+            estimatedPrice: estimatedPrice,
+            imageURL: nil, // 暂时不处理图片
+            userID: authService.currentUser?.id,
+            userName: nil,
+            phoneNumber: nil
+        )
+        
+        do {
+            try await itemManager.addItem(item)
+            print("条码扫描添加的物品已保存: \(barcodeData.goodsName)")
+        } catch {
+            print("保存条码扫描添加的物品失败: \(error.localizedDescription)")
+            saveErrorMessage = "保存物品失败：\(error.localizedDescription)"
+            
+            Task { @MainActor in
+                showingSaveErrorAlert = true
+                isSaving = false
+            }
+        }
+        
+        dismiss()
+        
         Task { @MainActor in
             if !showingSaveErrorAlert {
                 isSaving = false

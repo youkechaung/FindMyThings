@@ -14,7 +14,7 @@ class ItemManager: ObservableObject {
     private let nextItemNumberKey = "NextItemNumber" // 添加下一个物品编号的存储键
     
     private let authService: AuthService
-    private let supabaseService: SupabaseService
+    private let mysqlService: MySQLService
     private var authStateChangeTask: Task<Void, Never>?
     
     // 默认类别
@@ -34,9 +34,9 @@ class ItemManager: ObservableObject {
     // 用户使用过的类别（包括默认类别）
     @Published var usedCategories: [String] = []
     
-    init(authService: AuthService, supabaseService: SupabaseService) {
+    init(authService: AuthService, mysqlService: MySQLService) {
         self.authService = authService
-        self.supabaseService = supabaseService
+        self.mysqlService = mysqlService
         
         // Load initial data
         loadCategories()
@@ -60,12 +60,34 @@ class ItemManager: ObservableObject {
         // 优先从本地加载
         loadLocalItems()
         
-        // 如果本地没有数据且用户已登录，则从Supabase加载
-        if authService.isAuthenticated && items.isEmpty {
-            Task { await loadItemsFromSupabase() }
+        // 如果用户已登录，优先从MySQL加载最新数据
+        if authService.isAuthenticated {
+            Task { await loadItemsFromMySQL() }
         }
         
         assignItemNumbers()
+        updateCategoriesFromExistingItems()
+    }
+    
+    /// 初始化数据加载，供AppDelegate在应用启动时调用
+    func loadInitialData() async {
+        // 加载类别和默认配置
+        loadCategories()
+        loadCategoryOrder()
+        ensureDefaultCategories()
+        
+        // 优先从本地加载物品
+        loadLocalItems()
+        
+        // 如果用户已登录，优先从MySQL加载最新数据
+        if authService.isAuthenticated {
+            await loadItemsFromMySQL()
+        }
+        
+        // 分配物品编号
+        assignItemNumbers()
+        
+        // 从现有物品更新类别
         updateCategoriesFromExistingItems()
     }
     
@@ -79,19 +101,19 @@ class ItemManager: ObservableObject {
         if authService.isAuthenticated {
             // 用户登录后，先检查本地是否有数据
             if items.isEmpty {
-                print("Local items are empty, loading from Supabase.")
-                await loadItemsFromSupabase()
+                print("Local items are empty, loading from MySQL.")
+                await loadItemsFromMySQL()
             } else {
-                print("Using local items, will sync with Supabase in background.")
-                // 在后台异步同步本地数据到Supabase
+                print("Using local items, will sync with MySQL in background.")
+                // 在后台异步同步本地数据到MySQL
                 Task {
                     do {
                         if let userID = authService.currentUser?.id {
-                            try await self.supabaseService.saveItems(items: self.items, userID: userID)
-                            print("Local items synced with Supabase successfully.")
+                            try await self.mysqlService.saveItems(items: self.items, userID: userID)
+                            print("Local items synced with MySQL successfully.")
                         }
                     } catch {
-                        print("Error syncing items to Supabase: \(error.localizedDescription)")
+                        print("Error syncing items to MySQL: \(error.localizedDescription)")
                     }
                 }
             }
@@ -149,7 +171,7 @@ class ItemManager: ObservableObject {
             
             // 获取用户信息（姓名和电话号码）
             do {
-                if let userInfo = try await supabaseService.fetchUserInfo(userID: userID) {
+                if let userInfo = try await mysqlService.fetchUserInfo(userID: userID) {
                     newItem.userName = userInfo.user_name
                     newItem.phoneNumber = userInfo.phone_number
                     print("获取到用户信息: 姓名=\(userInfo.user_name ?? "无"), 电话=\(userInfo.phone_number ?? "无")")
@@ -195,12 +217,12 @@ class ItemManager: ObservableObject {
                         if let imageData = Data(base64Encoded: imageURLString),
                            let originalImage = UIImage(data: imageData) {
                             print("开始上传图片: \(newItem.name)")
-                            let imageFileName = "item_\(itemToUpload.id.uuidString).jpeg"
+                            let imageFileName = "item_\(itemToUpload.id.uuidString).jpg"
                             
                             // 保存到本地缓存
                             ImageCacheManager.shared.saveImage(originalImage, withName: imageFileName)
                             
-                            let uploadedImageURL = try await self.supabaseService.uploadImage(
+                            let uploadedImageURL = try await self.mysqlService.uploadImage(
                                 imageData: originalImage.jpegData(compressionQuality: 0.7)!, 
                                 fileName: imageFileName
                             )
@@ -217,9 +239,13 @@ class ItemManager: ObservableObject {
                         }
                     }
 
-                    // 上传物品到 Supabase
-                    try await self.supabaseService.uploadItem(item: itemToUpload)
-                    print("物品上传到云端完成: \(newItem.name)")
+                    // 上传物品到 MySQL
+                    if let currentUserID = await self.authService.currentUser?.id {
+                        try await self.mysqlService.uploadItem(item: itemToUpload, userID: currentUserID)
+                        print("物品上传到云端完成: \(newItem.name)")
+                    } else {
+                        print("用户未登录，无法上传物品到云端")
+                    }
 
                 } catch {
                     print("后台上传失败 - 物品: \(newItem.name), 错误: \(error.localizedDescription)")
@@ -235,15 +261,15 @@ class ItemManager: ObservableObject {
                 self.items[index] = item
                 self.saveItems()
                 
-                // Update to Supabase if authenticated
+                // Update to MySQL if authenticated
                 if let userID = self.authService.currentUser?.id {
-                    print("Attempting to update item \(item.name) in Supabase...")
+                    print("Attempting to update item \(item.name) in MySQL...")
                     Task {
                         do {
-                            try await self.supabaseService.updateItem(item: item, userID: userID)
-                            print("Item updated in Supabase successfully: \(item.name)")
+                            try await self.mysqlService.updateItem(item: item, userID: userID)
+                            print("Item updated in MySQL successfully: \(item.name)")
                         } catch {
-                            print("Error updating item \(item.name) in Supabase: \(error.localizedDescription)")
+                            print("Error updating item \(item.name) in MySQL: \(error.localizedDescription)")
                         }
                     }
                 }
@@ -257,15 +283,15 @@ class ItemManager: ObservableObject {
                 self.items.remove(at: index)
                 self.saveItems()
                 
-                // Delete from Supabase if authenticated
+                // Delete from MySQL if authenticated
                 if let userID = self.authService.currentUser?.id {
-                    print("Attempting to delete item \(item.name) from Supabase...")
+                    print("Attempting to delete item \(item.name) from MySQL...")
                     Task {
                         do {
-                            try await self.supabaseService.deleteItem(item: item, userID: userID)
-                            print("Item deleted from Supabase successfully: \(item.name)")
+                            try await self.mysqlService.deleteItem(item: item, userID: userID)
+                            print("Item deleted from MySQL successfully: \(item.name)")
                         } catch {
-                            print("Error deleting item \(item.name) from Supabase: \(error.localizedDescription)")
+                            print("Error deleting item \(item.name) from MySQL: \(error.localizedDescription)")
                         }
                     }
                 }
@@ -436,8 +462,19 @@ class ItemManager: ObservableObject {
     
     // MARK: - 持久化
     
+    // 获取基于当前用户ID的保存键
+    private func getUserSpecificSaveKey() -> String {
+        if let userID = authService.currentUser?.id {            
+            return "SavedItems_\(userID.uuidString)"
+        } else {
+            // 未登录用户使用默认键
+            return saveKey
+        }
+    }
+    
     private func loadItems() {
-        if let data = UserDefaults.standard.data(forKey: saveKey) {
+        let userSpecificKey = getUserSpecificSaveKey()
+        if let data = UserDefaults.standard.data(forKey: userSpecificKey) {
             if let decoded = try? JSONDecoder().decode([Item].self, from: data) {
                 items = decoded
             }
@@ -448,44 +485,50 @@ class ItemManager: ObservableObject {
         loadItems()
     }
 
-    private func loadItemsFromSupabase() async {
+    private func loadItemsFromMySQL() async {
         guard let userID = authService.currentUser?.id else {
-            print("User not authenticated, skipping Supabase load")
+            print("User not authenticated, skipping MySQL load")
             return
         }
         
         do {
-            let fetchedItems = try await supabaseService.fetchItems(userID: userID)
+            let fetchedItems = try await mysqlService.fetchItems(userID: userID)
             DispatchQueue.main.async {
                 self.items = fetchedItems
-                print("Loaded \(self.items.count) items from Supabase.")
+                print("Loaded \(self.items.count) items from MySQL.")
                 // 不在这里调用 assignItemNumbers，避免循环
                 self.updateCategoriesFromExistingItems() // 在加载物品后更新类别列表
             }
         } catch {
-            print("Error loading items from Supabase: \(error)")
+            print("Error loading items from MySQL: \(error)")
             DispatchQueue.main.async {
                 self.items = [] // Clear on error
             }
         }
     }
+
+    // 提供给界面的公开同步入口
+    func syncFromMySQL() async {
+        await loadItemsFromMySQL()
+    }
     
     @MainActor private func saveItems() {
         // Always save locally first for responsiveness
+        let userSpecificKey = getUserSpecificSaveKey()
         if let encoded = try? JSONEncoder().encode(items) {
-            UserDefaults.standard.set(encoded, forKey: saveKey)
+            UserDefaults.standard.set(encoded, forKey: userSpecificKey)
         }
-        print("Items saved locally.")
+        print("Items saved locally with key: \(userSpecificKey)")
 
-        // If authenticated, also save to Supabase asynchronously
+        // If authenticated, also save to MySQL asynchronously
         if let userID = authService.currentUser?.id {
             Task {
                 do {
-                    print("Attempting to save \(self.items.count) items to Supabase for user: \(userID)")
-                    try await self.supabaseService.saveItems(items: self.items, userID: userID)
-                    print("Items saved to Supabase successfully.")
+                    print("Attempting to save \(self.items.count) items to MySQL for user: \(userID)")
+                    try await self.mysqlService.saveItems(items: self.items, userID: userID)
+                    print("Items saved to MySQL successfully.")
                 } catch {
-                    print("Error saving items to Supabase: \(error.localizedDescription)")
+                    print("Error saving items to MySQL: \(error.localizedDescription)")
                 }
             }
         }
@@ -564,34 +607,53 @@ class ItemManager: ObservableObject {
         return usedCategories
     }
     
+    // 获取有物品的类别数量
+    func getUsedCategoriesCount() -> Int {
+        var categoryWithItems: Set<String> = []
+        
+        for item in items {
+            if !item.categoryLevel1.isEmpty {
+                categoryWithItems.insert(item.categoryLevel1)
+            }
+            if let level2 = item.categoryLevel2, !level2.isEmpty {
+                categoryWithItems.insert(level2)
+            }
+            if let level3 = item.categoryLevel3, !level3.isEmpty {
+                categoryWithItems.insert(level3)
+            }
+        }
+        
+        return categoryWithItems.count
+    }
+    
     // MARK: - 图片预加载功能
     
     /// 预加载所有物品的图片
     func preloadImages() async {
-        print("开始预加载图片...")
+        print("开始预加载图片（后台）...")
         let itemsWithImages = items.filter { $0.imageURL != nil && !$0.imageURL!.isEmpty }
         print("需要预加载 \(itemsWithImages.count) 张图片")
         
-        // 创建一个任务组来并发下载图片
-        await withTaskGroup(of: Void.self) { group in
-            for item in itemsWithImages {
-                group.addTask {
-                    await self.preloadImage(for: item)
+        // 后台并发下载图片，不阻塞主线程或界面交互
+        Task.detached(priority: .background) {
+            await withTaskGroup(of: Void.self) { group in
+                for item in itemsWithImages {
+                    group.addTask {
+                        await self.preloadImage(for: item)
+                    }
+                }
+                for await _ in group {
+                    // 单个任务完成
                 }
             }
-            
-            // 等待所有任务完成
-            for await _ in group {
-                // 任务完成
-            }
+            print("图片预加载完成（后台）")
         }
-        
-        print("图片预加载完成")
     }
     
     /// 预加载单个物品的图片
     private func preloadImage(for item: Item) async {
         guard let imageURLString = item.imageURL,
+              imageURLString.lowercased().hasPrefix("http") ,
               let imageURL = URL(string: imageURLString) else {
             return
         }
@@ -607,15 +669,7 @@ class ItemManager: ObservableObject {
         
         // 下载并缓存图片
         print("开始下载图片: \(imageURLString)")
-        await withCheckedContinuation { continuation in
-            ImageCacheManager.shared.downloadAndCacheImage(from: imageURLString, withName: imageFileName) { image in
-                if let image = image {
-                    print("图片下载并缓存成功: \(imageFileName)")
-                } else {
-                    print("图片下载失败: \(imageURLString)")
-                }
-                continuation.resume()
-            }
-        }
+        _ = await ImageCacheManager.shared.downloadAndCacheImage(from: imageURLString, withName: imageFileName)
+        print("图片下载并缓存成功: \(imageFileName)")
     }
 }

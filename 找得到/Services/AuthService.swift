@@ -7,10 +7,10 @@ class AuthService: ObservableObject {
     @Published var errorMessage: String? = nil
     @Published var currentUser: AppUser? = nil
 
-    private let supabaseService: SupabaseService
+    private let mysqlService: MySQLService
 
-    init(supabaseService: SupabaseService) {
-        self.supabaseService = supabaseService
+    init(mysqlService: MySQLService) {
+        self.mysqlService = mysqlService
         // 检查本地存储的登录状态
         checkStoredLoginState()
         print("AuthService 初始化完成 (应用内认证)")
@@ -38,7 +38,7 @@ class AuthService: ObservableObject {
         
         do {
             // 检查邮箱是否已存在
-            let existingUser = try await supabaseService.getUserByEmail(email: email)
+            let existingUser = try await mysqlService.getUserByEmail(email: email)
             if existingUser != nil {
                 errorMessage = "该邮箱已被注册"
                 return
@@ -48,7 +48,7 @@ class AuthService: ObservableObject {
             let newUser = AppUser(username: username, email: email, password: password)
             
             // 保存到数据库
-            try await supabaseService.createUser(user: newUser)
+            try await mysqlService.createUser(user: newUser)
             
             // 注册成功后自动登录
             self.currentUser = newUser
@@ -75,7 +75,7 @@ class AuthService: ObservableObject {
         
         do {
             // 从数据库获取用户信息
-            guard let user = try await supabaseService.getUserByEmail(email: email) else {
+            guard let user = try await mysqlService.getUserByEmail(email: email) else {
                 errorMessage = "用户不存在"
                 return
             }

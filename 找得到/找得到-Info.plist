@@ -36,6 +36,16 @@
 	<string>我们需要访问照片库来保存和选择物品照片。</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>需要语音识别功能来理解您的语音输入，以便为您提供物品的相关信息。</string>
+	<key>NSSiriUsageDescription</key>
+	<string>需要访问Siri来帮助您通过语音添加物品到找得到应用。</string>
+	<key>IntentsSupported</key>
+	<array>
+		<string>AddItemIntent</string>
+	</array>
+	<key>IntentsRestrictedWhileLocked</key>
+	<array>
+		<string>AddItemIntent</string>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
@@ -77,5 +87,6 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+    <!-- Remove WeChat URL schemes and queries since we only use system share -->
 </dict>
 </plist>

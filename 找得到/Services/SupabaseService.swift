@@ -168,6 +168,21 @@ class SupabaseService: ObservableObject { // Conform to ObservableObject
     // New: Fetch items for a specific user
     func fetchItems(userID: UUID) async throws -> [Item] {
         print("Fetching items for user: \(userID)")
+        
+        // 先查询所有物品，看看数据库里有什么
+        let allItems: [Item] = try await client.database
+            .from("items")
+            .select()
+            .execute()
+            .value
+        print("Total items in database: \(allItems.count)")
+        
+        // 打印前几个物品的user_id用于调试
+        for (index, item) in allItems.prefix(3).enumerated() {
+            print("Item \(index): name=\(item.name), user_id=\(item.userID?.uuidString ?? "nil")")
+        }
+        
+        // 然后按user_id过滤
         let items: [Item] = try await client.database
             .from("items")
             .select()
@@ -197,11 +212,15 @@ class SupabaseService: ObservableObject { // Conform to ObservableObject
     }
 
     // Existing: Upload single item (already modified to include userID, etc.)
-    func uploadItem(item: Item) async throws { // Renamed from addItem to uploadItem for clarity with Supabase
-        print("Uploading single item to Supabase: \(item.name)")
+    func uploadItem(item: Item, userID: UUID) async throws { // 添加userID参数
+        print("Uploading single item to Supabase: \(item.name) for user: \(userID)")
+        // 确保item有正确的userID
+        var mutableItem = item
+        mutableItem.userID = userID
+        
         _ = try await client.database
             .from("items")
-            .insert(item)
+            .insert(mutableItem)
             .execute()
         print("Successfully uploaded item: \(item.name)")
     }

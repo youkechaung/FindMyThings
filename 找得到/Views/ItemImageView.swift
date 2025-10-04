@@ -2,33 +2,66 @@ import SwiftUI
 import UIKit
 
 // MARK: - 加载器
+@MainActor
 class ImageLoader: ObservableObject {
     @Published var image: UIImage?
-    private var itemID: UUID?
+    @Published var isLoading = false
+    private var itemID: UUID
+    private var imageName: String // Add imageName property
     
     init(itemID: UUID) {
-        loadImageFromCache(itemID: itemID)
+        self.itemID = itemID
+        self.imageName = "item_\(itemID.uuidString).jpg" // Initialize imageName
+        loadCachedImage()
     }
     
-    func loadImageFromCache(itemID: UUID) {
-        // 如果已经加载过相同ID的图片，直接返回
-        if self.itemID == itemID && self.image != nil {
-            return
-        }
-        
-        self.itemID = itemID
-        
-        // 生成图片缓存文件名
-        let imageName = "item_\(itemID.uuidString).jpg"
-        
-        // 检查缓存（内存 + 磁盘）
+    private func loadCachedImage() {
         if let cachedImage = ImageCacheManager.shared.getImage(withName: imageName) {
             self.image = cachedImage
+        }
+    }
+    
+    /// 从URL加载图片
+    func loadImage(from url: URL) {
+        // 如果已经加载过图片，直接返回
+        if image != nil {
             return
         }
         
-        // 没有缓存 → 默认图
-        self.image = nil
+        // 设置加载状态
+        isLoading = true
+        
+        // 异步加载图片
+        Task {
+            do {
+                // 尝试从缓存中获取图片
+                if let cachedImage = ImageCacheManager.shared.getImage(withName: imageName) {
+                    await MainActor.run {
+                        self.image = cachedImage
+                        self.isLoading = false
+                    }
+                    return
+                }
+                
+                // 从网络加载图片
+                let (data, _) = try await URLSession.shared.data(from: url)
+                if let loadedImage = UIImage(data: data) {
+                    // 缓存加载的图片
+                    ImageCacheManager.shared.saveImage(loadedImage, withName: imageName)
+                    
+                    // 更新UI
+                    await MainActor.run {
+                        self.image = loadedImage
+                        self.isLoading = false
+                    }
+                }
+            } catch {
+                print("Error loading image for item \(itemID): \(error.localizedDescription)")
+                await MainActor.run {
+                    self.isLoading = false
+                }
+            }
+        }
     }
 }
 

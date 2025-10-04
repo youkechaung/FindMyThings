@@ -34,6 +34,12 @@ struct ItemDetailView: View {
                                 .keyboardType(.decimalPad)
                                 .textFieldStyle(RoundedBorderTextFieldStyle())
                         }
+                        HStack {
+                            Text("数量")
+                            TextField("数量", value: $editedItem.quantity, format: .number)
+                                .keyboardType(.numberPad)
+                                .textFieldStyle(RoundedBorderTextFieldStyle())
+                        }
                         
                         Button(action: {
                             showingCategoryPicker = true
@@ -76,6 +82,11 @@ struct ItemDetailView: View {
                                 Text("¥\(String(format: "%.2f", editedItem.estimatedPrice))")
                                     .font(.title2)
                                     .foregroundColor(.green)
+                            }
+                            if editedItem.quantity != 1 {
+                                Text("×\(editedItem.quantity)")
+                                    .font(.title3)
+                                    .foregroundColor(.secondary)
                             }
                         }
                         

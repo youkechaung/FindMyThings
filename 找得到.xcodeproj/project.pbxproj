@@ -13,10 +13,22 @@
 		89062FED2E673F44004FDB33 /* Realtime in Frameworks */ = {isa = PBXBuildFile; productRef = 89062FEC2E673F44004FDB33 /* Realtime */; };
 		89062FEF2E673F44004FDB33 /* Storage in Frameworks */ = {isa = PBXBuildFile; productRef = 89062FEE2E673F44004FDB33 /* Storage */; };
 		89062FF12E67400D004FDB33 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = 89062FF02E67400D004FDB33 /* Supabase */; };
+		89A5A25F2E7FC11F00829093 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 89A5A25E2E7FC11F00829093 /* SystemConfiguration.framework */; };
+		89A5A2612E7FC13000829093 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 89A5A2602E7FC13000829093 /* Security.framework */; };
+		89A5A2632E7FC14800829093 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 89A5A2622E7FC14800829093 /* CoreGraphics.framework */; };
+		89A5A2652E7FC16000829093 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 89A5A2642E7FC16000829093 /* WebKit.framework */; };
+		89A5A2672E7FC16C00829093 /* libz.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 89A5A2662E7FC16C00829093 /* libz.tbd */; };
+		89A5A2692E7FC17F00829093 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 89A5A2682E7FC17F00829093 /* libsqlite3.tbd */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		8961D8BF2D557D9B003F0E62 /* 找得到.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "找得到.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		89A5A25E2E7FC11F00829093 /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
+		89A5A2602E7FC13000829093 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		89A5A2622E7FC14800829093 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		89A5A2642E7FC16000829093 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
+		89A5A2662E7FC16C00829093 /* libz.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libz.tbd; path = usr/lib/libz.tbd; sourceTree = SDKROOT; };
+		89A5A2682E7FC17F00829093 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -45,6 +57,12 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				89A5A2692E7FC17F00829093 /* libsqlite3.tbd in Frameworks */,
+				89A5A2672E7FC16C00829093 /* libz.tbd in Frameworks */,
+				89A5A2652E7FC16000829093 /* WebKit.framework in Frameworks */,
+				89A5A2632E7FC14800829093 /* CoreGraphics.framework in Frameworks */,
+				89A5A2612E7FC13000829093 /* Security.framework in Frameworks */,
+				89A5A25F2E7FC11F00829093 /* SystemConfiguration.framework in Frameworks */,
 				89062FEB2E673F44004FDB33 /* PostgREST in Frameworks */,
 				89062FE92E673F44004FDB33 /* Functions in Frameworks */,
 				89062FF12E67400D004FDB33 /* Supabase in Frameworks */,
@@ -60,6 +78,12 @@
 		8925BAEB2E646C59004613E7 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
+				89A5A2682E7FC17F00829093 /* libsqlite3.tbd */,
+				89A5A2662E7FC16C00829093 /* libz.tbd */,
+				89A5A2642E7FC16000829093 /* WebKit.framework */,
+				89A5A2622E7FC14800829093 /* CoreGraphics.framework */,
+				89A5A2602E7FC13000829093 /* Security.framework */,
+				89A5A25E2E7FC11F00829093 /* SystemConfiguration.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -314,6 +338,10 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/找得到",
+				);
 				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.findmythings;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -322,6 +350,7 @@
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "$(PROJECT_DIR)/找得到/FindMyThings-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -353,6 +382,10 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/找得到",
+				);
 				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.findmythings;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -362,6 +395,7 @@
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "$(PROJECT_DIR)/找得到/FindMyThings-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 			};

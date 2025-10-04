@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>IntentDomains</key>
+	<array>
+		<dict>
+			<key>IntentTypes</key>
+			<array>
+				<dict>
+					<key>ClassNames</key>
+					<array>
+						<string>AddItemIntent</string>
+					</array>
+					<key>Category</key>
+					<string>None</string>
+					<key>CustomVocabulary</key>
+					<dict>
+						<key>ParameterNames</key>
+						<dict/>
+					</dict>
+					<key>Description</key>
+					<string>添加一个新物品到找得到应用</string>
+					<key>DisplayName</key>
+					<string>添加物品</string>
+					<key>Enabled</key>
+					<true/>
+					<key>IntentName</key>
+					<string>AddItem</string>
+					<key>IsDiscoverable</key>
+					<true/>
+					<key>IsUserInitiated</key>
+					<true/>
+					<key>Parameters</key>
+					<array>
+						<dict>
+							<key>AllowedValues</key>
+							<array/>
+							<key>CustomType</key>
+							<string></string>
+							<key>DefaultValue</key>
+							<string></string>
+							<key>Description</key>
+							<string>物品名称</string>
+							<key>DisplayName</key>
+							<string>物品名称</string>
+							<key>IsOptional</key>
+							<false/>
+							<key>Name</key>
+							<string>itemName</string>
+							<key>ParameterName</key>
+							<string>itemName</string>
+							<key>PromptDialog</key>
+							<dict>
+								<key>DefaultDialog</key>
+								<dict>
+									<key>Variants</key>
+									<array>
+										<dict>
+											<key>Pattern</key>
+											<string>你想添加什么物品？</string>
+										</dict>
+									</array>
+								</dict>
+							</dict>
+							<key>Type</key>
+							<string>String</string>
+						</dict>
+					</array>
+					<key>ResponseTemplates</key>
+					<dict>
+						<key>AddItemIntentResponseCodeFailure</key>
+						<dict>
+							<key>DefaultDialog</key>
+							<dict>
+								<key>Variants</key>
+								<array>
+									<dict>
+										<key>Pattern</key>
+										<string>抱歉，添加物品失败了。</string>
+									</dict>
+								</array>
+							</dict>
+						</dict>
+						<key>AddItemIntentResponseCodeSuccess</key>
+						<dict>
+							<key>DefaultDialog</key>
+							<dict>
+								<key>Variants</key>
+								<array>
+									<dict>
+										<key>Pattern</key>
+										<string>已成功添加物品 {itemName} 到找得到应用。</string>
+									</dict>
+								</array>
+							</dict>
+						</dict>
+					</dict>
+					<key>Shortcuts</key>
+					<array>
+						<dict>
+							<key>Description</key>
+							<string>添加牙刷到找得到</string>
+							<key>DisplayName</key>
+							<string>添加牙刷</string>
+							<key>Example utterances</key>
+							<array>
+								<string>嘿 Siri，让找得到添加一个牙刷</string>
+								<string>嘿 Siri，用找得到添加牙刷</string>
+								<string>嘿 Siri，在找得到中添加牙刷</string>
+							</array>
+							<key>Parameters</key>
+							<dict>
+								<key>itemName</key>
+								<string>牙刷</string>
+							</dict>
+							<key>ShortcutName</key>
+							<string>AddToothbrush</string>
+						</dict>
+						<dict>
+							<key>Description</key>
+							<string>添加物品到找得到</string>
+							<key>DisplayName</key>
+							<string>添加物品</string>
+							<key>Example utterances</key>
+							<array>
+								<string>嘿 Siri，让找得到添加一个{itemName}</string>
+								<string>嘿 Siri，用找得到添加{itemName}</string>
+								<string>嘿 Siri，在找得到中添加{itemName}</string>
+							</array>
+							<key>Parameters</key>
+							<dict>
+								<key>itemName</key>
+								<string></string>
+							</dict>
+							<key>ShortcutName</key>
+							<string>AddGenericItem</string>
+						</dict>
+					</array>
+				</dict>
+			</array>
+			<key>Types</key>
+			<array/>
+		</dict>
+	</array>
+	<key>TargetName</key>
+		<string>找得到</string>
+	<key>Version</key>
+	<integer>1</integer>
+</dict>
+</plist>

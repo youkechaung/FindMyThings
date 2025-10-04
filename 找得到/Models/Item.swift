@@ -10,6 +10,7 @@ struct Item: Identifiable, Codable, Equatable {
     var categoryLevel2: String? // 二级分类
     var categoryLevel3: String? // 三级分类
     var estimatedPrice: Double
+    var quantity: Int // 库存数量
     var isInUse: Bool
     var lastUsedDate: Date?
     var useCount: Int
@@ -26,6 +27,7 @@ struct Item: Identifiable, Codable, Equatable {
         case id, name, location, description
         case itemNumber = "item_number" // Map itemNumber to item_number
         case estimatedPrice = "estimated_price" // Map estimatedPrice to estimated_price
+        case quantity
         case isInUse = "is_in_use" // Map isInUse to is_in_use
         case lastUsedDate = "last_used_date" // Map lastUsedDate to last_used_date
         case useCount = "use_count" // Map useCount to use_count
@@ -42,7 +44,7 @@ struct Item: Identifiable, Codable, Equatable {
         case categoryLevel3 = "category_level_3"
     }
 
-    init(id: UUID = UUID(), itemNumber: String = "", name: String, location: String, description: String = "", categoryLevel1: String = "", categoryLevel2: String? = nil, categoryLevel3: String? = nil, estimatedPrice: Double = 0, isInUse: Bool = false, lastUsedDate: Date? = nil, useCount: Int = 0, purchaseDate: Date? = Date(), maintenanceInterval: TimeInterval? = nil, lastMaintenanceDate: Date? = nil, imageURL: String? = nil, userID: UUID? = nil, userName: String? = nil, phoneNumber: String? = nil) {
+    init(id: UUID = UUID(), itemNumber: String = "", name: String, location: String, description: String = "", categoryLevel1: String = "", categoryLevel2: String? = nil, categoryLevel3: String? = nil, estimatedPrice: Double = 0, quantity: Int = 1, isInUse: Bool = false, lastUsedDate: Date? = nil, useCount: Int = 0, purchaseDate: Date? = Date(), maintenanceInterval: TimeInterval? = nil, lastMaintenanceDate: Date? = nil, imageURL: String? = nil, userID: UUID? = nil, userName: String? = nil, phoneNumber: String? = nil) {
         self.id = id
         self.itemNumber = itemNumber
         self.name = name
@@ -52,6 +54,7 @@ struct Item: Identifiable, Codable, Equatable {
         self.categoryLevel2 = categoryLevel2
         self.categoryLevel3 = categoryLevel3
         self.estimatedPrice = estimatedPrice
+        self.quantity = quantity
         self.isInUse = isInUse
         self.lastUsedDate = lastUsedDate
         self.useCount = useCount

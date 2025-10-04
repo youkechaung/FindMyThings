@@ -1,0 +1,1 @@
+NSSpeechRecognitionUsageDescription: 语音识别用于理解你的口令，便于添加/管理物品

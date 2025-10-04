@@ -33,17 +33,38 @@ class ImageCacheManager {
     
     /// 从本地缓存获取图片
     func getImage(withName name: String) -> UIImage? {
-        let fileURL = cacheDirectory.appendingPathComponent(name)
-        
-        guard fileManager.fileExists(atPath: fileURL.path) else {
-            print("本地缓存中未找到图片: \(name)")
-            return nil
+        // Primary path
+        var fileURL = cacheDirectory.appendingPathComponent(name)
+        if !fileManager.fileExists(atPath: fileURL.path) {
+            // Fallback: try switching between .jpg and .jpeg to maintain backward compatibility
+            if name.lowercased().hasSuffix(".jpg") {
+                let alt = String(name.dropLast(4)) + ".jpeg"
+                let altURL = cacheDirectory.appendingPathComponent(alt)
+                if fileManager.fileExists(atPath: altURL.path) {
+                    fileURL = altURL
+                } else {
+                    print("本地缓存中未找到图片: \(name)")
+                    return nil
+                }
+            } else if name.lowercased().hasSuffix(".jpeg") {
+                let alt = String(name.dropLast(5)) + ".jpg"
+                let altURL = cacheDirectory.appendingPathComponent(alt)
+                if fileManager.fileExists(atPath: altURL.path) {
+                    fileURL = altURL
+                } else {
+                    print("本地缓存中未找到图片: \(name)")
+                    return nil
+                }
+            } else {
+                print("本地缓存中未找到图片: \(name)")
+                return nil
+            }
         }
         
         do {
             let data = try Data(contentsOf: fileURL)
             let image = UIImage(data: data)
-            print("从本地缓存加载图片: \(name)")
+            print("从本地缓存加载图片: \((fileURL.lastPathComponent))")
             return image
         } catch {
             print("从本地缓存加载图片失败: \(error)")
@@ -58,34 +79,33 @@ class ImageCacheManager {
     }
     
     /// 从URL下载图片并保存到本地缓存
-    func downloadAndCacheImage(from urlString: String, withName name: String, completion: @escaping (UIImage?) -> Void) {
-        guard let url = URL(string: urlString) else {
-            completion(nil)
-            return
+    func downloadAndCacheImage(from urlString: String, withName name: String) async -> UIImage? {
+        // 仅处理 http/https URL，忽略 base64 或相对路径
+        guard urlString.lowercased().hasPrefix("http"), let url = URL(string: urlString) else {
+            return nil
         }
         
         // 检查是否已缓存
-        if let cachedImage = getImage(withName: name) {
-            completion(cachedImage)
-            return
+        if let cachedImage = await Task.detached(priority: .background) { self.getImage(withName: name) }.value {
+            return cachedImage
         }
         
-        URLSession.shared.dataTask(with: url) { [weak self] data, _, error in
-            guard let self = self, let data = data, let image = UIImage(data: data), error == nil else {
-                print("下载图片失败: \(error?.localizedDescription ?? "未知错误")")
-                DispatchQueue.main.async {
-                    completion(nil)
+        return await withCheckedContinuation { continuation in
+            URLSession.shared.dataTask(with: url) { [weak self] data, _, error in
+                guard let self = self, let data = data, let image = UIImage(data: data), error == nil else {
+                    print("下载图片失败: \(error?.localizedDescription ?? "未知错误")")
+                    continuation.resume(returning: nil)
+                    return
                 }
-                return
-            }
-            
-            // 保存到本地缓存
-            self.saveImage(image, withName: name)
-            
-            DispatchQueue.main.async {
-                completion(image)
-            }
-        }.resume()
+                
+                // 保存到本地缓存，并在后台任务中执行
+                Task.detached(priority: .background) {
+                    self.saveImage(image, withName: name)
+                }
+                
+                continuation.resume(returning: image)
+            }.resume()
+        }
     }
     
     /// 清除所有缓存图片
