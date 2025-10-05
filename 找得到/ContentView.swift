@@ -955,23 +955,25 @@ struct ChatTabView: View {
 
 struct SettingsView: View {
     @ObservedObject var itemManager: ItemManager
-    @State private var showingExportAlert = false
-    @State private var showingImportAlert = false
+    @State private var showingExportSuccess = false
+    @State private var showingImportSuccess = false
+    @State private var showingImportError = false
+    @State private var showingClearConfirm = false
     
     var body: some View {
         NavigationView {
-        List {
+            List {
                 Section {
                     SettingsRowView(
                         icon: "square.and.arrow.up",
                         title: "导出数据",
-                        action: { showingExportAlert = true }
+                        action: { exportData() }
                     )
                     
                     SettingsRowView(
                         icon: "square.and.arrow.down",
                         title: "导入数据",
-                        action: { showingImportAlert = true }
+                        action: { importData() }
                     )
                 }
                 
@@ -980,7 +982,7 @@ struct SettingsView: View {
                         icon: "trash",
                         title: "清空所有数据",
                         isDestructive: true,
-                        action: { }
+                        action: { showingClearConfirm = true }
                     )
                 }
                 
@@ -995,17 +997,118 @@ struct SettingsView: View {
             }
             .navigationTitle("设置")
         }
-        .alert("导出数据", isPresented: $showingExportAlert) {
+        .alert("导出成功", isPresented: $showingExportSuccess) {
             Button("确定") { }
-            Button("取消", role: .cancel) { }
         } message: {
-            Text("导出功能正在开发中")
+            Text("数据已成功导出到文件")
         }
-        .alert("导入数据", isPresented: $showingImportAlert) {
+        .alert("导入成功", isPresented: $showingImportSuccess) {
             Button("确定") { }
-            Button("取消", role: .cancel) { }
         } message: {
-            Text("导入功能正在开发中")
+            Text("数据已成功导入")
+        }
+        .alert("导入失败", isPresented: $showingImportError) {
+            Button("确定") { }
+        } message: {
+            Text("无法导入数据，请检查文件格式是否正确")
+        }
+        .alert("确认清空", isPresented: $showingClearConfirm) {
+            Button("取消", role: .cancel) { }
+            Button("清空", role: .destructive) { clearAllData() }
+        } message: {
+            Text("确定要清空所有数据吗？此操作不可恢复。")
+        }
+    }
+    
+    private func exportData() {
+        // 创建一个文档选择器，允许用户选择保存位置
+        let documentPicker = UIDocumentPickerViewController(
+            forExporting: [URL(fileURLWithPath: "findMyThingsBackup.json")],
+            asCopy: true
+        )
+        
+        // 设置委托
+        let coordinator = DocumentPickerCoordinator(parent: self)
+        documentPicker.delegate = coordinator
+        
+        // 显示文档选择器
+        if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+           let rootViewController = windowScene.windows.first?.rootViewController {
+            rootViewController.present(documentPicker, animated: true)
+        }
+    }
+    
+    private func importData() {
+        // 创建一个文档选择器，允许用户选择要导入的文件
+        let documentPicker = UIDocumentPickerViewController(
+            forOpeningContentTypes: [.json],
+            asCopy: true
+        )
+        
+        // 设置委托
+        let coordinator = DocumentPickerCoordinator(parent: self)
+        documentPicker.delegate = coordinator
+        
+        // 显示文档选择器
+        if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+           let rootViewController = windowScene.windows.first?.rootViewController {
+            rootViewController.present(documentPicker, animated: true)
+        }
+    }
+    
+    private func clearAllData() {
+        itemManager.clearAllItems()
+    }
+    
+    // 文档选择器的协调器
+    class DocumentPickerCoordinator: NSObject, UIDocumentPickerDelegate {
+        let parent: SettingsView
+        
+        init(parent: SettingsView) {
+            self.parent = parent
+        }
+        
+        // 处理文档导入
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            guard let url = urls.first else {
+                parent.showingImportError = true
+                return
+            }
+            
+            do {
+                let data = try Data(contentsOf: url)
+                if parent.itemManager.importData(data) {
+                    parent.showingImportSuccess = true
+                } else {
+                    parent.showingImportError = true
+                }
+            } catch {
+                print("读取导入文件失败: \(error)")
+                parent.showingImportError = true
+            }
+        }
+        
+        // 处理文档导出
+        func documentPicker(_ controller: UIDocumentPickerViewController, didExportDocumentAt url: URL) {
+            do {
+                // 创建目标URL，覆盖原有的空URL
+                if let exportData = parent.itemManager.exportData(),
+                   let destinationURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent("findMyThingsBackup.json") {
+                    
+                    // 保存导出的数据
+                    try exportData.write(to: destinationURL)
+                    
+                    // 告诉用户导出成功
+                    parent.showingExportSuccess = true
+                }
+            } catch {
+                print("导出数据失败: \(error)")
+            }
+        }
+        
+        // 处理文档选择器取消
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            // 用户取消了操作，什么都不做
         }
     }
 }

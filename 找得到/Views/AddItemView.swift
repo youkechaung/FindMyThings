@@ -23,6 +23,9 @@ struct AddItemView: View {
     @State private var showingCategoryPicker = false
     @State private var newCategory = ""
     @State private var showingAddCategory = false
+    @State private var showingBarcodeScanner = false
+    @State private var showingCameraPermissionAlert = false
+    @State private var cameraPermissionMessage = ""
     
     enum InputMethod {
         case manual
@@ -117,6 +120,27 @@ struct AddItemView: View {
                                     .frame(maxWidth: .infinity)
                                     .padding()
                                     .background(Color.green.opacity(0.1))
+                                    .cornerRadius(10)
+                                }
+                                
+                                Button(action: {
+                                     print("点击了扫码按钮")
+                                    // 检查相机权限
+                                    let status = AVCaptureDevice.authorizationStatus(for: .video)
+                                    print("扫码相机权限状态: \(status.rawValue)")
+                                    showingImageSourcePicker = true
+                                }) {
+                                    VStack {
+                                        Image(systemName: "barcode.viewfinder")
+                                            .font(.title2)
+                                            .foregroundColor(.purple)
+                                        Text("扫码")
+                                            .font(.caption)
+                                            .foregroundColor(.purple)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding()
+                                    .background(Color.purple.opacity(0.1))
                                     .cornerRadius(10)
                                 }
                             }
@@ -216,10 +240,22 @@ struct AddItemView: View {
                     title: Text("选择图片来源"),
                     buttons: [
                         .default(Text("拍照")) {
-                            showingCamera = true
+                            showingImageSourcePicker = false
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                                showingCamera = true
+                            }
                         },
                         .default(Text("从相册选择")) {
-                            showingImagePicker = true
+                            showingImageSourcePicker = false
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                                showingImagePicker = true
+                            }
+                        },
+                        .default(Text("扫码")) {
+                            showingImageSourcePicker = false
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                                showingBarcodeScanner = true
+                            }
                         },
                         .cancel()
                     ]
@@ -245,6 +281,17 @@ struct AddItemView: View {
             }
             .sheet(isPresented: $showingLocationPicker) {
                 LocationPickerView(selectedLocation: $selectedLocation)
+            }
+            .fullScreenCover(isPresented: $showingBarcodeScanner) {
+                BarcodeScannerView { code in
+                    // 将扫描结果填入名称或描述，后续可扩展到联网上查商品信息
+                    if name.isEmpty { name = code } else { description = (description.isEmpty ? code : "\(description)\n\(code)") }
+                }
+            }
+            .alert("无法使用相机", isPresented: $showingCameraPermissionAlert) {
+                Button("知道了", role: .cancel) {}
+            } message: {
+                Text(cameraPermissionMessage)
             }
             .sheet(isPresented: $showingCategoryPicker) {
                 CategoryPickerView(selectedCategory: $category, itemManager: itemManager)

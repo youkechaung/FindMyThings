@@ -413,6 +413,77 @@ class ItemManager: ObservableObject {
         return usedCategories
     }
     
+    // 导出数据到JSON文件
+    func exportData() -> Data? {
+        do {
+            let data = try JSONEncoder().encode(items)
+            return data
+        } catch {
+            print("导出数据失败: \(error)")
+            return nil
+        }
+    }
+    
+    // 从JSON数据导入物品
+    func importData(_ data: Data) -> Bool {
+        do {
+            let importedItems = try JSONDecoder().decode([Item].self, from: data)
+            
+            // 为导入的物品分配新的编号
+            for var item in importedItems {
+                if item.itemNumber.isEmpty {
+                    item.itemNumber = String(format: "%06d", getNextItemNumber())
+                }
+                items.append(item)
+            }
+            
+            saveItems()
+            print("成功导入了\(importedItems.count)个物品")
+            return true
+        } catch {
+            print("导入数据失败: \(error)")
+            
+            // 尝试使用旧版本的数据模型导入
+            return importDataFromLegacyModel(data)
+        }
+    }
+    
+    // 从旧版本数据模型导入物品
+    private func importDataFromLegacyModel(_ data: Data) -> Bool {
+        do {
+            if let jsonArray = try JSONSerialization.jsonObject(with: data, options: []) as? [[String: Any]] {
+                var importedItems: [Item] = []
+                
+                for itemDict in jsonArray {
+                    if var recoveredItem = createItemFromDictionary(itemDict) {
+                        if recoveredItem.itemNumber.isEmpty {
+                            recoveredItem.itemNumber = String(format: "%06d", getNextItemNumber())
+                        }
+                        importedItems.append(recoveredItem)
+                    }
+                }
+                
+                if !importedItems.isEmpty {
+                    items.append(contentsOf: importedItems)
+                    saveItems()
+                    print("成功从旧版本数据导入了\(importedItems.count)个物品")
+                    return true
+                }
+            }
+        } catch {
+            print("从旧版本数据模型导入失败: \(error)")
+        }
+        
+        return false
+    }
+    
+    // 清空所有数据
+    func clearAllItems() {
+        items.removeAll()
+        UserDefaults.standard.removeObject(forKey: saveKey)
+        saveItems()
+    }
+    
     // 获取类别使用统计
     func getCategoryUsageStats() -> [(category: String, count: Int)] {
         Dictionary(grouping: items) { $0.category.isEmpty ? "未分类" : $0.category }
@@ -423,11 +494,156 @@ class ItemManager: ObservableObject {
     // MARK: - 持久化
     
     private func loadItems() {
+        print("开始尝试加载物品数据")
+        print("当前saveKey: \(saveKey)")
+        
+        // 尝试从默认的保存键加载数据
         if let data = UserDefaults.standard.data(forKey: saveKey) {
-            if let decoded = try? JSONDecoder().decode([Item].self, from: data) {
+            print("找到\(saveKey)键的数据，大小：\(data.count)字节")
+            do {
+                let decoded = try JSONDecoder().decode([Item].self, from: data)
                 items = decoded
+                print("成功从UserDefaults加载了\(items.count)个物品")
+                return
+            } catch {
+                print("从\(saveKey)解码数据失败: \(error)")
+            }
+        } else {
+            print("未找到\(saveKey)键的数据")
+        }
+        
+        // 尝试从其他可能的键名加载数据
+        let possibleKeys = ["ItemsData", "AppItems", "UserItems", "LocalItems"]
+        for key in possibleKeys {
+            if let data = UserDefaults.standard.data(forKey: key) {
+                print("找到备用键\(key)的数据，大小：\(data.count)字节")
+                do {
+                    let decoded = try JSONDecoder().decode([Item].self, from: data)
+                    items = decoded
+                    print("成功从备用键\(key)加载了\(items.count)个物品")
+                    return
+                } catch {
+                    print("从备用键\(key)解码数据失败: \(error)")
+                }
             }
         }
+        
+        // 列出UserDefaults中所有可能与物品相关的键
+        let allKeys = UserDefaults.standard.dictionaryRepresentation().keys
+        print("UserDefaults中所有键: \(allKeys)")
+        
+        // 特别查找包含"item"或"物品"的键
+        let itemRelatedKeys = allKeys.filter { 
+            $0.lowercased().contains("item") || 
+            $0.lowercased().contains("物品")
+        }
+        print("与物品相关的键: \(itemRelatedKeys)")
+        
+        // 尝试从这些相关键加载数据
+        for key in itemRelatedKeys {
+            if let data = UserDefaults.standard.data(forKey: key) {
+                print("尝试从相关键\(key)加载数据，大小：\(data.count)字节")
+                do {
+                    let decoded = try JSONDecoder().decode([Item].self, from: data)
+                    items = decoded
+                    print("成功从相关键\(key)加载了\(items.count)个物品")
+                    return
+                } catch {
+                    print("从相关键\(key)解码数据失败: \(error)")
+                }
+            }
+        }
+        
+        // 尝试从旧版本数据模型恢复（如果数据模型有变化）
+        recoverFromOldModel()
+        
+        if items.isEmpty {
+            print("没有找到可加载的物品数据")
+        }
+    }
+    
+    // 尝试从旧版本的数据模型恢复物品
+    private func recoverFromOldModel() {
+        print("尝试从旧版本数据模型恢复物品")
+        
+        // 尝试检查是否存在旧版本的数据
+        let oldModelKeys = ["OldSavedItems", "LegacyItems", "DatabaseItemsBackup"]
+        
+        for key in oldModelKeys {
+            if let data = UserDefaults.standard.data(forKey: key) {
+                print("找到可能的旧版本数据键\(key)，大小：\(data.count)字节")
+                
+                // 尝试使用JSONSerialization直接解析，然后手动映射到新的Item模型
+                if let jsonArray = try? JSONSerialization.jsonObject(with: data, options: []) as? [[String: Any]] {
+                    var recoveredItems: [Item] = []
+                    
+                    for itemDict in jsonArray {
+                        if let recoveredItem = createItemFromDictionary(itemDict) {
+                            recoveredItems.append(recoveredItem)
+                        }
+                    }
+                    
+                    if !recoveredItems.isEmpty {
+                        items = recoveredItems
+                        saveItems() // 保存为新版本格式
+                        print("成功从旧版本数据恢复了\(recoveredItems.count)个物品")
+                        return
+                    }
+                }
+            }
+        }
+        
+        print("未能从旧版本数据模型恢复物品")
+    }
+    
+    // 从字典创建Item对象，用于兼容旧版本的数据模型
+    private func createItemFromDictionary(_ dict: [String: Any]) -> Item? {
+        guard let name = dict["name"] as? String else {
+            return nil
+        }
+        
+        // 提取尽可能多的属性
+        let id = dict["id"] as? UUID ?? UUID()
+        let itemNumber = dict["itemNumber"] as? String ?? ""
+        let location = dict["location"] as? String ?? ""
+        let description = dict["description"] as? String ?? ""
+        let category = dict["category"] as? String ?? ""
+        let estimatedPrice = dict["estimatedPrice"] as? Double ?? 0.0
+        let isInUse = dict["isInUse"] as? Bool ?? false
+        
+        // 处理日期
+        let lastUsedDate: Date?
+        if let lastUsedTimeInterval = dict["lastUsedDate"] as? TimeInterval {
+            lastUsedDate = Date(timeIntervalSince1970: lastUsedTimeInterval)
+        } else if let lastUsedString = dict["lastUsedDate"] as? String {
+            // 尝试解析字符串格式的日期
+            let dateFormatter = ISO8601DateFormatter()
+            lastUsedDate = dateFormatter.date(from: lastUsedString)
+        } else {
+            lastUsedDate = nil
+        }
+        
+        let useCount = dict["useCount"] as? Int ?? 0
+        
+        // 处理imageData
+        let imageData: Data?
+        if let imageDataBase64 = dict["imageData"] as? String {
+            imageData = Data(base64Encoded: imageDataBase64)
+        } else if let imageDataRaw = dict["imageData"] as? Data {
+            imageData = imageDataRaw
+        } else {
+            imageData = nil
+        }
+        
+        // 创建新的Item对象
+        return Item(
+            name: name,
+            location: location,
+            description: description,
+            category: category,
+            estimatedPrice: estimatedPrice,
+            imageData: imageData
+        )
     }
     
     private func saveItems() {
