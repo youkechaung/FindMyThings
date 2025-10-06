@@ -454,9 +454,6 @@ struct HomeView: View {
                         Button(action: { showingAddItem = true }) {
                             Label("添加新物品", systemImage: "square.and.pencil")
                         }
-                        Button(action: { showingImageAnalysis = true }) {
-                            Label("单个物品分析", systemImage: "camera")
-                        }
                         Button(action: { showingBatchAdd = true }) {
                             Label("批量添加", systemImage: "photo.on.rectangle.angled")
                         }

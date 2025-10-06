@@ -31,26 +31,192 @@ class AIService {
     static let shared = AIService()
     private let apiKey = "sk-yIkBArpEqL1qpI3vj5p0vh0dR1Z6BI7YaBRnTmdVDvho3cYH"
     private let baiduApiKey = "QcVAOZv3rkRoRxI1liYoicJV"
+    private let baiduSecretKey = "ulloGcssPnSyxasTiLjuyDq0nJtK1beb"
     private let baiduAppId = "119869976"
     private var baiduAccessToken: String?
     private var lastRequestTime: Date?
     private let minimumRequestInterval: TimeInterval = 1 // 1秒
     private var retryCount = 0
     private let maxRetries = 3
+    private let tokenKey = "baidu_access_token"
+    private let tokenExpireAtKey = "baidu_token_expire_at"
+    // Aliyun barcode
+    private let aliyunAppCode = "dee85159b8044cdbb64bf6931d364069"
     
     private init() {
-        // 初始化时获取百度 API 访问令牌
-        getBaiduAccessToken()
+        // 初始化时尝试从本地加载 token
+        loadCachedBaiduToken()
+        // 如无或已过期则异步刷新
+        if baiduAccessToken == nil || isTokenExpired() {
+            fetchBaiduAccessToken { _ in }
+        }
     }
     
-    // 获取百度 API 访问令牌
-    private func getBaiduAccessToken() {
-        // 使用您提供的访问令牌
-        let accessToken = "24.461d6ebeb2622a6677e65335c17d5025.2592000.1758850651.282335-119869976"
+    // 从本地加载缓存的 token
+    private func loadCachedBaiduToken() {
+        let ud = UserDefaults.standard
+        if let token = ud.string(forKey: tokenKey) {
+            self.baiduAccessToken = token
+        }
+    }
+
+    private func isTokenExpired(buffer: TimeInterval = 300) -> Bool {
+        let ud = UserDefaults.standard
+        let expireAt = ud.double(forKey: tokenExpireAtKey)
+        guard expireAt > 0 else { return true }
+        return Date().timeIntervalSince1970 >= (expireAt - buffer)
+    }
+
+    // 异步获取百度 API 访问令牌并缓存
+    private func fetchBaiduAccessToken(completion: @escaping (Bool) -> Void) {
+        guard let url = URL(string: "https://aip.baidubce.com/oauth/2.0/token?grant_type=client_credentials&client_id=\(baiduApiKey)&client_secret=\(baiduSecretKey)") else {
+            completion(false)
+            return
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            if let error = error {
+                print("获取百度 token 失败: \(error)")
+                DispatchQueue.main.async { completion(false) }
+                return
+            }
+            guard let data = data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let token = json["access_token"] as? String,
+                  let expiresIn = json["expires_in"] as? Double else {
+                print("解析百度 token 响应失败: \(String(data: data ?? Data(), encoding: .utf8) ?? "nil")")
+                DispatchQueue.main.async { completion(false) }
+                return
+            }
+            let expireAt = Date().timeIntervalSince1970 + expiresIn
+            self.baiduAccessToken = token
+            let ud = UserDefaults.standard
+            ud.set(token, forKey: self.tokenKey)
+            ud.set(expireAt, forKey: self.tokenExpireAtKey)
+            print("百度 API 访问令牌获取成功，过期时间: \(expireAt)")
+            DispatchQueue.main.async { completion(true) }
+        }.resume()
+    }
+    
+    // MARK: - 查询药品条码信息
+    func lookupMedicineBarcode(_ code: String, completion: @escaping (MedicineInfo?) -> Void) {
+        guard let url = URL(string: "https://jumbarcode.market.alicloudapi.com/brugs/barCode/query") else {
+            completion(nil)
+            return
+        }
         
-        // 直接设置，不使用异步
-        self.baiduAccessToken = accessToken
-        print("百度 API 访问令牌设置成功")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("APPCODE \(aliyunAppCode)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        let body = "code=\(code)".data(using: .utf8)
+        request.httpBody = body
+        
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            if let error = error {
+                print("阿里云药品条码查询失败: \(error)")
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            
+            guard let data = data else {
+                print("阿里云药品条码查询未返回数据")
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            
+            // 打印原始响应数据以便调试
+            if let responseString = String(data: data, encoding: .utf8) {
+                print("阿里云药品条码查询响应: \(responseString)")
+            }
+            
+            // 解析JSON响应
+            do {
+                guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let codeNum = json["code"] as? Int,
+                      codeNum == 200,
+                      let dataObj = json["data"] as? [String: Any] else {
+                    print("阿里云药品条码查询响应格式错误或失败")
+                    DispatchQueue.main.async { completion(nil) }
+                    return
+                }
+                
+                // 提取药品信息
+                let code = (dataObj["code"] as? String) ?? ""
+                let name = (dataObj["name"] as? String) ?? ""
+                let trademark = (dataObj["trademark"] as? String) ?? ""
+                let spec = (dataObj["spec"] as? String) ?? ""
+                let manufacturer = (dataObj["manuName"] as? String) ?? ""
+                let approvalNumber = (dataObj["approval"] as? String) ?? ""
+                let validity = (dataObj["validity"] as? String) ?? ""
+                let storage = (dataObj["storage"] as? String) ?? ""
+                let usage = (dataObj["dosage"] as? String) ?? ""
+                let purpose = (dataObj["purpose"] as? String) ?? ""
+                
+                // 构建详细描述，合并所有其他信息
+                var detailedDescription = ""
+                if let basis = dataObj["basis"] as? String, !basis.isEmpty {
+                    detailedDescription += "主要成分：\(basis)\n"
+                }
+                if let character = dataObj["character"] as? String, !character.isEmpty {
+                    detailedDescription += "性状：\(character)\n"
+                }
+                if let taboo = dataObj["taboo"] as? String, !taboo.isEmpty {
+                    detailedDescription += "禁忌：\(taboo)\n"
+                }
+                if let consideration = dataObj["consideration"] as? String, !consideration.isEmpty {
+                    detailedDescription += "注意事项：\(consideration)\n"
+                }
+                if let note = dataObj["note"] as? String, !note.isEmpty {
+                    detailedDescription += "备注：\(note)\n"
+                }
+                if let other = dataObj["other"] as? String, !other.isEmpty {
+                    detailedDescription += "其他：\(other)\n"
+                }
+                if let manuAddress = dataObj["manuAddress"] as? String, !manuAddress.isEmpty {
+                    detailedDescription += "生产地址：\(manuAddress)\n"
+                }
+                
+                // 去除末尾的换行符
+                if !detailedDescription.isEmpty {
+                    detailedDescription = String(detailedDescription.dropLast())
+                }
+                
+                // 创建药品信息对象
+                let medicineInfo = MedicineInfo(
+                    code: code,
+                    name: name,
+                    trademark: trademark,
+                    spec: spec,
+                    manufacturer: manufacturer,
+                    approvalNumber: approvalNumber,
+                    validity: validity,
+                    storage: storage,
+                    usage: usage,
+                    purpose: purpose,
+                    description: detailedDescription
+                )
+                
+                DispatchQueue.main.async { completion(medicineInfo) }
+                
+            } catch {
+                print("阿里云药品条码查询JSON解析失败: \(error)")
+                DispatchQueue.main.async { completion(nil) }
+            }
+        }.resume()
+    }
+
+    // 确保拿到有效 token 后再执行
+    private func withValidBaiduToken(run: @escaping (String) -> Void) {
+        if let token = baiduAccessToken, !isTokenExpired() {
+            run(token)
+            return
+        }
+        fetchBaiduAccessToken { ok in
+            if ok, let token = self.baiduAccessToken { run(token) }
+            else { print("无法获取有效百度 token") }
+        }
     }
     
     private func canMakeRequest() -> Bool {
@@ -658,11 +824,7 @@ class AIService {
 
     // 使用百度多主体检测 API (Replacement from testmyself.swift)
     private func detectMultipleObjects(from image: UIImage, completion: @escaping ([BaiduObject]) -> Void) {
-        guard let accessToken = baiduAccessToken else {
-            print("百度 API 访问令牌未获取")
-            DispatchQueue.main.async { completion([]) }
-            return
-        }
+        withValidBaiduToken { accessToken in
 
         guard let originalData = image.jpegData(compressionQuality: 1.0) ?? image.pngData() else {
             print("❌ 错误：无法获取原始图片数据")
@@ -671,7 +833,7 @@ class AIService {
         }
 
         // Decode to CGImage
-        guard var cgImage = loadCGImage(from: originalData) else {
+        guard var cgImage = self.loadCGImage(from: originalData) else {
             print("❌ 错误：无法解码为 CGImage（图片可能损坏或格式不支持）")
             DispatchQueue.main.async { completion([]) }
             return
@@ -681,15 +843,15 @@ class AIService {
         print("📐 原始尺寸：\(cgImage.width) x \(cgImage.height)")
 
         // Constrain aspect ratio <= 3:1 (center crop if necessary)
-        cgImage = cropToMaxAspect(cgImage, maxAspect: baiduMaxAspect)
+        cgImage = self.cropToMaxAspect(cgImage, maxAspect: self.baiduMaxAspect)
 
         // Size constraints: minShortSide >= 64, maxLongSide <= 4096 (resize if necessary)
-        cgImage = resize(cgImage, minShort: baiduMinShortSide, maxLong: baiduMaxLongSide)
+        cgImage = self.resize(cgImage, minShort: self.baiduMinShortSide, maxLong: self.baiduMaxLongSide)
         print("📐 处理后尺寸：\(cgImage.width) x \(cgImage.height)")
 
         // Encode as JPEG and control volume (start with 0.9 quality)
-        var quality = baiduInitialJPEGQuality
-        var jpegData: Data? = encodeJPEG(cgImage, quality: quality)
+        var quality = self.baiduInitialJPEGQuality
+        var jpegData: Data? = self.encodeJPEG(cgImage, quality: quality)
 
         if jpegData == nil {
             print("❌ 错误：JPEG 编码失败")
@@ -705,10 +867,10 @@ class AIService {
                 return
             }
             let base64 = data.base64EncodedString() // No data:image/... header
-            let base64Bytes = lengthInBytes(base64)
+            let base64Bytes = self.lengthInBytes(base64)
 
             // Construct x-www-form-urlencoded
-            guard let formData = buildFormBody(imageBase64: base64) else {
+            guard let formData = self.buildFormBody(imageBase64: base64) else {
                 print("❌ 错误：构造表单请求体失败")
                 DispatchQueue.main.async { completion([]) }
                 return
@@ -717,7 +879,7 @@ class AIService {
 
             print("📦 当前质量：\(String(format: "%.2f", quality)) | Base64: \(base64Bytes)B | URL Encoded: \(urlEncodedBytes)B")
 
-            if base64Bytes <= baiduMaxBytes && urlEncodedBytes <= baiduMaxBytes {
+            if base64Bytes <= self.baiduMaxBytes && urlEncodedBytes <= self.baiduMaxBytes {
                 // Meet 4MB dual constraints, send request
                 var urlComps = URLComponents(string: "https://aip.baidubce.com/rest/2.0/image-classify/v1/multi_object_detect")!
                 urlComps.queryItems = [URLQueryItem(name: "access_token", value: accessToken)]
@@ -759,20 +921,53 @@ class AIService {
                         print("📡 HTTP 状态码：\(http.statusCode)")
                     }
                     print("📦 响应大小：\(data.count) 字节")
-                    do {
-                        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-                        print("百度 API 响应: \(json ?? [:])")
-
-                        guard let result = json?["result"] as? [[String: Any]] else {
+                    func handleJSON(_ json: [String: Any]) {
+                        // 处理 token 过期/无效
+                        if let code = json["error_code"] as? Int, (code == 110 || code == 111) {
+                            print("⚠️ Token 无效或过期(\(code))，尝试刷新后重试一次...")
+                            self.fetchBaiduAccessToken { ok in
+                                guard ok, let newToken = self.baiduAccessToken else {
+                                    DispatchQueue.main.async { completion([]) }
+                                    return
+                                }
+                                // 重试一次
+                                var retryComps = URLComponents(string: "https://aip.baidubce.com/rest/2.0/image-classify/v1/multi_object_detect")!
+                                retryComps.queryItems = [URLQueryItem(name: "access_token", value: newToken)]
+                                guard let retryURL = retryComps.url else { DispatchQueue.main.async { completion([]) }; return }
+                                var retryReq = URLRequest(url: retryURL)
+                                retryReq.httpMethod = "POST"
+                                retryReq.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+                                retryReq.httpBody = formData
+                                URLSession.shared.dataTask(with: retryReq) { d2, r2, e2 in
+                                    guard let d2 = d2,
+                                          let j2 = try? JSONSerialization.jsonObject(with: d2) as? [String: Any] else {
+                                        DispatchQueue.main.async { completion([]) }
+                                        return
+                                    }
+                                    if let result = j2["result"] as? [[String: Any]] {
+                                        let objects = result.compactMap { BaiduObject(from: $0) }
+                                        DispatchQueue.main.async { completion(objects) }
+                                    } else {
+                                        print("解析结果失败(重试)")
+                                        DispatchQueue.main.async { completion([]) }
+                                    }
+                                }.resume()
+                            }
+                            return
+                        }
+                        guard let result = json["result"] as? [[String: Any]] else {
                             print("解析结果失败: 'result' 字段不存在或格式错误")
                             DispatchQueue.main.async { completion([]) }
                             return
                         }
-
                         let objects = result.compactMap { BaiduObject(from: $0) }
-                        DispatchQueue.main.async {
-                            completion(objects)
-                        }
+                        DispatchQueue.main.async { completion(objects) }
+                    }
+
+                    do {
+                        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+                        print("百度 API 响应: \(json ?? [:])")
+                        handleJSON(json ?? [:])
                     } catch {
                         print("JSON 解析失败: \(error)")
                         if let txt = String(data: data, encoding: .utf8) {
@@ -786,15 +981,168 @@ class AIService {
 
             // If over limit, reduce quality and try again
             quality -= 0.1
-            if quality < baiduMinJPEGQuality {
-                print("❌ 无法满足 4MB 限制（即便质量降到 \(baiduMinJPEGQuality) 仍超过），请尝试更低分辨率图片。")
+            if quality < self.baiduMinJPEGQuality {
+                print("❌ 无法满足 4MB 限制（即便质量降到 \(self.baiduMinJPEGQuality) 仍超过），请尝试更低分辨率图片。")
                 DispatchQueue.main.async { completion([]) }
                 return // Exit the function
             }
-            jpegData = encodeJPEG(cgImage, quality: quality)
+            jpegData = self.encodeJPEG(cgImage, quality: quality)
+        }
         }
     }
 
+    // MARK: - Aliyun Barcode Lookup
+    struct BarcodeInfo {
+        let code: String
+        let goodsName: String
+        let trademark: String
+        let spec: String
+        let goodsType: String
+    }
+    
+    // MARK: - 药品条码信息结构体
+    struct MedicineInfo {
+        let code: String
+        let name: String
+        let trademark: String
+        let spec: String
+        let manufacturer: String
+        let approvalNumber: String
+        let validity: String // 有效期
+        let storage: String
+        let usage: String
+        let purpose: String
+        let description: String // 合并所有其他信息的描述
+    }
+    
+    // MARK: - 图书信息结构体
+    struct BookInfo {
+        let isbn: String
+        let title: String
+        let subtitle: String
+        let author: String
+        let summary: String
+        let publisher: String
+        let pubdate: String
+        let page: String
+        let price: String
+        let coverUrl: String
+    }
+
+    func lookupBarcode(_ code: String, completion: @escaping (BarcodeInfo?) -> Void) {
+        guard let url = URL(string: "https://jumbarcode.market.alicloudapi.com/bar-code/query") else {
+            completion(nil)
+            return
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("APPCODE \(aliyunAppCode)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        let body = "code=\(code)".data(using: .utf8)
+        request.httpBody = body
+
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            if let error = error {
+                print("Aliyun 条码查询失败: \(error)")
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            guard let data = data else { DispatchQueue.main.async { completion(nil) }; return }
+            if let txt = String(data: data, encoding: .utf8) { print("Aliyun 响应: \(txt)") }
+            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let codeNum = json["code"] as? Int, codeNum == 200,
+                  let dataObj = json["data"] as? [String: Any] else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            let info = BarcodeInfo(
+                code: (dataObj["code"] as? String) ?? code,
+                goodsName: (dataObj["goodsName"] as? String) ?? "",
+                trademark: (dataObj["trademark"] as? String) ?? "",
+                spec: (dataObj["spec"] as? String) ?? "",
+                goodsType: (dataObj["goodsType"] as? String) ?? ""
+            )
+            DispatchQueue.main.async { completion(info) }
+        }.resume()
+    }
+    
+    // MARK: - 查询图书条码信息
+    func lookupBookByISBN(_ isbn: String, completion: @escaping (BookInfo?) -> Void) {
+        // 构建查询URL，使用新的API路径 /isbn/query
+        guard let url = URL(string: "https://jisuisbn.market.alicloudapi.com/isbn/query?isbn=\(isbn)") else {
+            completion(nil)
+            return
+        }
+        
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("APPCODE \(aliyunAppCode)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            if let error = error {
+                print("阿里云图书ISBN查询失败: \(error)")
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            
+            guard let data = data else {
+                print("阿里云图书ISBN查询未返回数据")
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            
+            // 打印原始响应数据以便调试
+            if let responseString = String(data: data, encoding: .utf8) {
+                print("阿里云图书ISBN查询响应: \(responseString)")
+            }
+            
+            // 解析JSON响应，适应新的返回格式
+            do {
+                guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let status = json["status"] as? Int,
+                      status == 0,  // API实际返回的是整数类型的0
+                      let result = json["result"] as? [String: Any] else {
+                    print("阿里云图书ISBN查询响应格式错误或未找到图书")
+                    DispatchQueue.main.async { completion(nil) }
+                    return
+                }
+                
+                // 提取图书信息，新的API直接返回单个图书对象
+                let isbn = (result["isbn"] as? String) ?? ""
+                let title = (result["title"] as? String) ?? ""
+                let subtitle = (result["subtitle"] as? String) ?? ""
+                let author = (result["author"] as? String) ?? ""
+                let summary = (result["summary"] as? String) ?? ""
+                let publisher = (result["publisher"] as? String) ?? ""
+                let pubdate = (result["pubdate"] as? String) ?? ""
+                let page = (result["page"] as? String) ?? ""
+                let price = (result["price"] as? String) ?? ""
+                let coverUrl = (result["pic"] as? String) ?? ""
+                
+                // 创建图书信息对象
+                let bookInfo = BookInfo(
+                    isbn: isbn,
+                    title: title,
+                    subtitle: subtitle,
+                    author: author,
+                    summary: summary,
+                    publisher: publisher,
+                    pubdate: pubdate,
+                    page: page,
+                    price: price,
+                    coverUrl: coverUrl
+                )
+                
+                DispatchQueue.main.async { completion(bookInfo) }
+                
+            } catch {
+                print("阿里云图书ISBN查询JSON解析失败: \(error)")
+                DispatchQueue.main.async { completion(nil) }
+            }
+        }.resume()
+    }
+    
     // 使用百度多主体检测 API
     private func detectMultipleObjects111(from image: UIImage, completion: @escaping ([BaiduObject]) -> Void) {
         guard let accessToken = baiduAccessToken else {

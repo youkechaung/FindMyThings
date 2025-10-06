@@ -26,6 +26,8 @@ struct AddItemView: View {
     @State private var showingBarcodeScanner = false
     @State private var showingCameraPermissionAlert = false
     @State private var cameraPermissionMessage = ""
+    @State private var showingMedicineBarcodeScanner = false // 药品条码扫描
+    @State private var showingBookBarcodeScanner = false // 图书条码扫描
     
     enum InputMethod {
         case manual
@@ -257,6 +259,18 @@ struct AddItemView: View {
                                 showingBarcodeScanner = true
                             }
                         },
+                        .default(Text("扫描药品条码")) {
+                            showingImageSourcePicker = false
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                                showingMedicineBarcodeScanner = true
+                            }
+                        },
+                        .default(Text("扫描图书条码")) {
+                            showingImageSourcePicker = false
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                                showingBookBarcodeScanner = true
+                            }
+                        },
                         .cancel()
                     ]
                 )
@@ -284,8 +298,126 @@ struct AddItemView: View {
             }
             .fullScreenCover(isPresented: $showingBarcodeScanner) {
                 BarcodeScannerView { code in
-                    // 将扫描结果填入名称或描述，后续可扩展到联网上查商品信息
+                    // 先显示码值
                     if name.isEmpty { name = code } else { description = (description.isEmpty ? code : "\(description)\n\(code)") }
+                    // 查询条码信息并自动填充
+                    AIService.shared.lookupBarcode(code) { info in
+                        guard let info = info else { return }
+                        if info.goodsName.isEmpty == false { name = info.goodsName }
+                        if info.trademark.isEmpty == false {
+                            // 将品牌拼到描述或名称后
+                            if description.isEmpty { description = "品牌：\(info.trademark)" } else { description += "\n品牌：\(info.trademark)" }
+                        }
+                        if info.spec.isEmpty == false {
+                            description += (description.isEmpty ? "规格：\(info.spec)" : "\n规格：\(info.spec)")
+                        }
+                        if info.goodsType.isEmpty == false {
+                            category = info.goodsType.components(separatedBy: ">>").last ?? info.goodsType
+                        }
+                    }
+                }
+            }
+            .fullScreenCover(isPresented: $showingMedicineBarcodeScanner) {
+                BarcodeScannerView { code in
+                    // 查询药品条码信息并自动填充
+                    AIService.shared.lookupMedicineBarcode(code) { info in
+                        guard let info = info else {
+                            // 如果查询失败，至少显示条码值
+                            if name.isEmpty { name = code }
+                            return
+                        }
+                        
+                        // 设置药品名称
+                        if !info.name.isEmpty {
+                            name = info.name
+                        } else if name.isEmpty {
+                            name = code // 如果没有名称，使用条码值
+                        }
+                        
+                        // 如果有商标，添加到名称后面
+                        if !info.trademark.isEmpty {
+                            name += "（\(info.trademark)）"
+                        }
+                        
+                        // 设置类别为药品
+                        category = "药品"
+                        
+                        // 构建详细描述
+                        var fullDescription = """
+药品信息：
+规格：\(info.spec)
+生产厂家：\(info.manufacturer)
+批准文号：\(info.approvalNumber)
+有效期：\(info.validity)
+贮藏条件：\(info.storage)
+用法用量：\(info.usage)
+适应症/功能主治：\(info.purpose)
+"""
+                        
+                        // 如果有其他详细信息，添加到描述末尾
+                        if !info.description.isEmpty {
+                            fullDescription += "\n\n详细说明：\n\(info.description)"
+                        }
+                        
+                        // 去除可能的多余换行
+                        fullDescription = fullDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                        description = fullDescription
+                        
+                        // 将输入方式切换为手动，以便可以保存
+                        inputMethod = .manual
+                    }
+                }
+            }
+            .fullScreenCover(isPresented: $showingBookBarcodeScanner) {
+                BarcodeScannerView { code in
+                    // 查询图书条码信息并自动填充
+                    AIService.shared.lookupBookByISBN(code) { info in
+                        guard let info = info else {
+                            // 如果查询失败，至少显示条码值
+                            if name.isEmpty { name = code }
+                            return
+                        }
+                        
+                        // 设置图书名称
+                        if !info.title.isEmpty {
+                            name = info.title
+                        } else if name.isEmpty {
+                            name = code // 如果没有名称，使用条码值
+                        }
+                        
+                        // 设置类别为图书
+                        category = "图书"
+                        
+                        // 构建详细描述
+                        var fullDescription = """
+图书信息：
+书名：\(info.title)
+副标题：\(info.subtitle.isEmpty ? "无" : info.subtitle)
+作者：\(info.author)
+ISBN：\(info.isbn)
+出版社：\(info.publisher.isEmpty ? "无" : info.publisher)
+出版日期：\(info.pubdate.isEmpty ? "无" : info.pubdate)
+页数：\(info.page.isEmpty ? "无" : info.page)
+价格：\(info.price.isEmpty ? "无" : info.price)元
+"""
+                        
+                        // 如果有简介，添加到描述中
+                        if !info.summary.isEmpty {
+                            fullDescription += "\n\n内容简介：\n\(info.summary)"
+                        }
+                        
+                        // 如果有封面URL，添加到描述中
+                        if !info.coverUrl.isEmpty {
+                            fullDescription += "\n\n封面URL：\(info.coverUrl)"
+                        }
+                        
+                        // 去除可能的多余换行
+                        fullDescription = fullDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                        description = fullDescription
+                        
+                        // 将输入方式切换为手动，以便可以保存
+                        inputMethod = .manual
+                    }
                 }
             }
             .alert("无法使用相机", isPresented: $showingCameraPermissionAlert) {

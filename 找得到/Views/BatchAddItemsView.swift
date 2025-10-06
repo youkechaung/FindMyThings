@@ -12,7 +12,7 @@ struct BatchAddItemsView: View {
         case multipleImagesDirectAdd // 多张图片直接添加
     }
     
-    @State private var batchMode: BatchMode = .singleImageSegmentation
+    @State private var batchMode: BatchMode = .multipleImagesDirectAdd
     @State private var selectedImage: UIImage?
     @State private var selectedImages: [UIImage] = [] // 存储多选的图片
     @State private var showingImagePicker = false
@@ -35,8 +35,8 @@ struct BatchAddItemsView: View {
             VStack(spacing: 0) {
                 // 添加模式选择器
                 Picker("批量添加模式", selection: $batchMode) {
-                    Text("单张图片分割").tag(BatchMode.singleImageSegmentation)
                     Text("多张图片直接添加").tag(BatchMode.multipleImagesDirectAdd)
+                    Text("单张图片分割").tag(BatchMode.singleImageSegmentation)
                 }
                 .pickerStyle(SegmentedPickerStyle())
                 .padding()
