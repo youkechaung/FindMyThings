@@ -342,6 +342,15 @@ struct AddItemView: View {
                         // 设置类别为药品
                         category = "药品"
                         
+                        // 查找或创建"药箱"位置
+                        if let medicineBox = LocationManager.shared.locations.first(where: { $0.name == "药箱" }) {
+                            selectedLocation = medicineBox
+                        } else {
+                            // 如果"药箱"位置不存在，则创建它
+                            let medicineBox = LocationManager.shared.addLocation("药箱")
+                            selectedLocation = medicineBox
+                        }
+                        
                         // 构建详细描述
                         var fullDescription = """
 药品信息：
@@ -387,6 +396,15 @@ struct AddItemView: View {
                         
                         // 设置类别为图书
                         category = "图书"
+                        
+                        // 查找或创建"书架"位置
+                        if let bookshelf = LocationManager.shared.locations.first(where: { $0.name == "书架" }) {
+                            selectedLocation = bookshelf
+                        } else {
+                            // 如果"书架"位置不存在，则创建它
+                            let bookshelf = LocationManager.shared.addLocation("书架")
+                            selectedLocation = bookshelf
+                        }
                         
                         // 构建详细描述
                         var fullDescription = """
